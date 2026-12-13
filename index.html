@@ -27,9 +27,10 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
 </style></head><body><div id="root"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/umd/htm.umd.js"></script>
 <script>
-const {useState,useEffect}=React,html=htm.bind(React.createElement),K="dc_v1";
+const {useState,useEffect,useRef}=React,html=htm.bind(React.createElement),K="dc_v1";
+const DB_URL="https://dermoconecta-panama-66e39-default-rtdb.firebaseio.com/dermoconecta_v1.json";
 const ST=["Recibido","Pendiente de revisión","En revisión","Información insuficiente","Revisión prioritaria","Consulta presencial requerida","Derivación registrada","Evaluado","Seguimiento"];
 const ET=["Registro y consentimiento","Captura de imágenes","Información clínica","Verificación de calidad","Transmisión segura","Revisión por dermatólogo","Prioridad y recomendaciones","Comunicación y seguimiento"];
 const STG={"Recibido":5,"Pendiente de revisión":5,"En revisión":6,"Información insuficiente":6,"Revisión prioritaria":6,"Consulta presencial requerida":7,"Derivación registrada":8,"Evaluado":7,"Seguimiento":8};
@@ -59,7 +60,37 @@ C("DC-1006","p6","Seguimiento","Rutina",L("Tronco","2 años",{hxF:"Sí",imgs:IM(
 notes:[{to:"p:p1",txt:"Solicitud DC-1001 recibida correctamente.",t:"2026-11-11",cid:"DC-1001"},{to:"der",txt:"Nuevo caso DC-1001 pendiente de revisión.",t:"2026-11-11",cid:"DC-1001"}],
 audit:[{t:"2026-11-15 08:00",u:"Sistema",a:"Respaldo simulado completado"}],
 users:[{id:"pac",name:"Marta Quintero (demo)",role:"pac",pid:"p1",active:true},{id:"aps",name:"Enf. Rosa Batista",role:"aps",active:true},{id:"der",name:"Dra. Elena Ruiz",role:"der",active:true},{id:"adm",name:"Admin del sistema",role:"adm",active:true},{id:"sp",name:"Analista de salud pública",role:"sp",active:true}]});
-const load=()=>{try{return JSON.parse(localStorage.getItem(K))||SEED()}catch(e){return SEED()}};
+
+const normDb=raw=>{
+  const s=SEED();
+  if(!raw||typeof raw!=="object")return s;
+  return {
+    patients:Array.isArray(raw.patients)?raw.patients:s.patients,
+    cases:Array.isArray(raw.cases)?raw.cases:s.cases,
+    notes:Array.isArray(raw.notes)?raw.notes:s.notes,
+    audit:Array.isArray(raw.audit)?raw.audit:s.audit,
+    users:Array.isArray(raw.users)?raw.users:s.users
+  };
+};
+const loadLocal=()=>{try{const x=localStorage.getItem(K);return x?normDb(JSON.parse(x)):SEED()}catch(e){return SEED()}};
+const saveLocal=d=>{try{localStorage.setItem(K,JSON.stringify(d))}catch(e){}};
+
+async function pullCloud(){
+  const r=await fetch(DB_URL+"?t="+Date.now(),{cache:"no-store"});
+  if(!r.ok)throw new Error("HTTP "+r.status);
+  const data=await r.json();
+  if(!data){
+    const init=SEED();
+    await pushCloud(init);
+    return init;
+  }
+  return normDb(data);
+}
+async function pushCloud(d){
+  const r=await fetch(DB_URL,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(d)});
+  if(!r.ok)throw new Error("HTTP "+r.status);
+}
+
 const readImg=f=>new Promise((ok,no)=>{if(!f.type.startsWith("image/"))return no("Formato no válido");if(f.size>8e6)return no("Archivo mayor a 8 MB");const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{if(Math.min(i.width,i.height)<200)return no("Resolución baja (<200 px): repita la captura");const k=Math.min(1,800/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=i.width*k;c.height=i.height*k;c.getContext("2d").drawImage(i,0,0,c.width,c.height);ok(c.toDataURL("image/jpeg",.7))};i.onerror=()=>no("Imagen ilegible");i.src=r.result};r.readAsDataURL(f)});
 const F=({l,children})=>html`<label class="f"><span>${l}</span>${children}</label>`;
 const Sel=({v,set,o})=>html`<select value=${v} onChange=${e=>set(e.target.value)}>${o.map(x=>html`<option key=${x}>${x}</option>`)}</select>`;
@@ -76,18 +107,19 @@ return html`<div class="card" style=${{background:"var(--pl)"}}><div class="row"
 function Body({v,set}){const f=n=>({fill:v==n?"#1f9d63":"#9ec9ea",stroke:"#0b5fa5",style:{cursor:"pointer"},onClick:()=>set(n)});
 return html`<svg viewBox="0 0 120 220" width="120"><circle cx="60" cy="22" r="16" ...${f("Cabeza")}/><rect x="38" y="42" width="44" height="70" rx="10" ...${f("Tronco")}/><rect x="14" y="44" width="20" height="70" rx="9" ...${f("Brazo derecho")}/><rect x="86" y="44" width="20" height="70" rx="9" ...${f("Brazo izquierdo")}/><rect x="38" y="116" width="20" height="96" rx="9" ...${f("Pierna derecha")}/><rect x="62" y="116" width="20" height="96" rx="9" ...${f("Pierna izquierda")}/></svg>`}
 
-function Login({db,done}){const [r,setR]=useState(""),[pw,setPw]=useState(""),[cd,setCd]=useState(""),[e,setE]=useState("");const u=db.users.find(x=>x.id==r);
-const go=()=>{if(!u.active)return setE("Cuenta desactivada por el administrador.");if(pw!=="demo123")return setE("Contraseña de demostración: demo123");if(u.role!="pac"&&cd!=="123456")return setE("Código MFA simulado: 123456");done(u)};
-return html`<div style=${{maxWidth:520,margin:"30px auto",padding:14}}><div class="card"><div class="logo" style=${{color:"var(--pri)",fontSize:28,fontWeight:800}}>DermoConecta <span style=${{color:"var(--grn)"}}>Panamá</span></div><p style=${{color:"var(--mut)"}}>Sistema de teledermatología para tamizaje y triaje remoto de lesiones cutáneas sospechosas. Prototipo académico con datos ficticios.</p>
+function Login({db,done,syncSt}){const [r,setR]=useState(""),[pw,setPw]=useState(""),[cd,setCd]=useState(""),[e,setE]=useState("");const u=db.users.find(x=>x.id==r);
+const go=()=>{if(!u)return setE("Seleccione un perfil.");if(!u.active)return setE("Cuenta desactivada por el administrador.");if(pw!=="demo123")return setE("Contraseña de demostración: demo123");if(u.role!="pac"&&cd!=="123456")return setE("Código MFA simulado: 123456");done(u)};
+return html`<div style=${{maxWidth:520,margin:"30px auto",padding:14}}><div class="card"><div class="logo" style=${{color:"var(--pri)",fontSize:28,fontWeight:800}}>DermoConecta <span style=${{color:"var(--grn)"}}>Panamá</span></div><p style=${{color:"var(--mut)"}}>Sistema de teledermatología para tamizaje y triaje remoto de lesiones cutáneas sospechosas. Prototipo académico conectado a Firebase Realtime Database.</p>
+<div style=${{fontSize:12,color:"var(--mut)",marginBottom:8}}>Estado de sincronización: <b>${syncSt}</b></div>
 <F l="Perfil de demostración"><${Sel} v=${r||"—"} set=${v=>{setR(v=="—"?"":v);setE("")}} o=${["—",...db.users.map(x=>x.id)]}/><//>${db.users.map(x=>html`<div key=${x.id} style=${{fontSize:12,color:"var(--mut)"}}>${x.id}: ${RN[x.role]} · ${x.name}</div>`)}
 ${u&&html`<br/><F l="Contraseña (demo123)"><${Inp} type="password" v=${pw} set=${setPw}/><//>${u.role!="pac"&&html`<${F} l="Código MFA simulado (123456)"><${Inp} v=${cd} set=${setCd}/><//>`}<button class="b" onClick=${go}>Ingresar</button>`}${e&&html`<div class="warn" style=${{marginTop:10}}>${e}</div>`}
-<div class="warn" style=${{marginTop:12}}>Prototipo: la autenticación, el cifrado y el respaldo son simulaciones y no reemplazan los controles de producción.</div></div></div>`}
+<div class="warn" style=${{marginTop:12}}>Prototipo académico: los cambios guardados en línea se sincronizan en Firebase Realtime Database con fines de demostración.</div></div></div>`}
 
-function List({list,db,open,flt}){return html`<div class="sc"><table><thead><tr><th>ID</th><th>Paciente</th><th>Provincia</th><th>Lesión</th><th>Estado</th><th>Prioridad</th><th>Avance</th></tr></thead><tbody>${list.map(c=>{const p=db.patients.find(x=>x.id==c.pid);return html`<tr class="k" key=${c.id} onClick=${()=>open(c.id)}><td>${c.id}</td><td>${p.name}</td><td>${p.prov}</td><td>${c.lesions[0].loc}</td><td>${c.pending?html`<span class="tag y">Pendiente de transmisión</span>`:html`<${Tag} s=${c.status}/>`}</td><td>${c.prio}</td><td>${c.stage}/8</td></tr>`})}${!list.length&&html`<tr><td colspan="7">Sin casos en esta vista.</td></tr>`}</tbody></table></div>`}
+function List({list,db,open,flt}){return html`<div class="sc"><table><thead><tr><th>ID</th><th>Paciente</th><th>Provincia</th><th>Lesión</th><th>Estado</th><th>Prioridad</th><th>Avance</th></tr></thead><tbody>${list.map(c=>{const p=db.patients.find(x=>x.id==c.pid)||{name:"Paciente",prov:"—"};return html`<tr class="k" key=${c.id} onClick=${()=>open(c.id)}><td>${c.id}</td><td>${p.name}</td><td>${p.prov}</td><td>${c.lesions[0].loc}</td><td>${c.pending?html`<span class="tag y">Pendiente de transmisión</span>`:html`<${Tag} s=${c.status}/>`}</td><td>${c.prio}</td><td>${c.stage}/8</td></tr>`})}${!list.length&&html`<tr><td colspan="7">Sin casos en esta vista.</td></tr>`}</tbody></table></div>`}
 
-function CaseView({c,db,me,act,back,T}){const p=db.patients.find(x=>x.id==c.pid),der=me.role=="der";const [zm,setZm]=useState(null),[room,setRoom]=useState(false);
+function CaseView({c,db,me,act,back,T}){const p=db.patients.find(x=>x.id==c.pid)||{name:"Paciente",age:"—",sex:"—",prov:"—",dist:"—",corr:"—",tel:"—",consent:{ver:"v1.0",date:"—"}},der=me.role=="der";const [zm,setZm]=useState(null),[room,setRoom]=useState(false);
 const [f,setF]=useState({st:c.status,why:"",ph:"",vd:"",obs:c.eval?c.eval.obs:"",rec:c.eval?c.eval.rec:"",pres:false,der:false,tipo:"Estudios complementarios",dest:""});const s=k=>v=>setF(x=>({...x,[k]:v}));
-const upd=(fn,msg)=>act(n=>fn(n.cases.find(x=>x.id==c.id),n),msg);const H=(X,x)=>X.history.push({t:now(),u:me.name,x});const N=(n,to,txt)=>n.notes.unshift({to,txt,t:now(),cid:c.id});
+const upd=(fn,msg)=>act(n=>{const target=n.cases.find(x=>x.id==c.id);if(target)fn(target,n);},msg);const H=(X,x)=>X.history.push({t:now(),u:me.name,x});const N=(n,to,txt)=>n.notes.unshift({to,txt,t:now(),cid:c.id});
 useEffect(()=>{act(()=>{},"Consulta del expediente "+c.id)},[c.id]);
 const addImg=(t,src)=>upd((X,n)=>{X.lesions[0].imgs.push({type:t,src});X.reqPhotos="";X.status="Pendiente de revisión";X.stage=5;H(X,"Fotografía adicional cargada: "+t);N(n,"der","Imágenes adicionales recibidas en "+c.id)},"Imagen adicional "+c.id);
 const setSt=()=>f.why?upd((X,n)=>{X.status=f.st;X.stage=STG[f.st];H(X,`Estado: ${f.st}. Motivo: ${f.why}`);N(n,"p:"+X.pid,`Su solicitud ${X.id} cambió a «${f.st}».`)},`Estado ${c.id} → ${f.st}`):T("Indique el motivo del cambio.");
@@ -104,11 +136,11 @@ ${der&&html`<div class="grid2"><div class="card"><h3>Estado y prioridad</h3><${F
 <div class="card"><h3>Historial del caso</h3>${c.history.map((h,i)=>html`<div class="hist" key=${i}><b>${h.t}</b> · ${h.u}: ${h.x}</div>`)}</div>
 ${zm&&html`<${Zoom} im=${zm} close=${()=>setZm(null)} log=${m=>act(()=>{},m+" ("+c.id+")")}/>`}${room&&html`<${Room} c=${c} p=${p} close=${()=>setRoom(false)}/>`}</div>`}
 
-function NewReq({db,me,act,on,T,done}){const aps=me.role=="aps";const [step,setStep]=useState(1),[mode,setMode]=useState(aps?"nuevo":"propio"),[sel,setSel]=useState("p2"),[ok,setOk]=useState(!aps),[np,setNp]=useState({name:"",age:"",sex:"F",prov:PROV[0],dist:"",corr:"",tel:"",email:""}),[ls,setLs]=useState([L("","")]),[ci,setCi]=useState(0);
-const pid=mode=="propio"?me.pid:sel,pat=db.patients.find(x=>x.id==pid),l=ls[ci],sl=(k,v)=>setLs(a=>a.map((x,i)=>i==ci?{...x,[k]:v}:x)),n_=k=>v=>setNp(x=>({...x,[k]:v})),yn=["No","Sí"];
+function NewReq({db,me,act,on,T,done}){const aps=me.role=="aps";const [step,setStep]=useState(1),[mode,setMode]=useState(aps?"nuevo":"propio"),[sel,setSel]=useState(db.patients[1]?.id||"p1"),[ok,setOk]=useState(!aps),[np,setNp]=useState({name:"",age:"",sex:"F",prov:PROV[0],dist:"",corr:"",tel:"",email:""}),[ls,setLs]=useState([L("","")]),[ci,setCi]=useState(0);
+const pid=mode=="propio"?me.pid:sel,pat=db.patients.find(x=>x.id==pid)||db.patients[0],l=ls[ci],sl=(k,v)=>setLs(a=>a.map((x,i)=>i==ci?{...x,[k]:v}:x)),n_=k=>v=>setNp(x=>({...x,[k]:v})),yn=["No","Sí"];
 const checks=ls.flatMap((x,i)=>[[`Lesión ${i+1}: ubicación y evolución completas`,!!(x.loc&&x.evol)],[`Lesión ${i+1}: fotografía general`,x.imgs.some(m=>m.type=="General")],[`Lesión ${i+1}: fotografía de aproximación`,x.imgs.some(m=>m.type=="Aproximación")]]);
 const reg=mode=="nuevo"?!!(np.name&&np.age&&np.dist):true;const pass=checks.every(c=>c[1])&&reg&&ok;
-const send=()=>{if(!pass)return T("Complete la verificación.");act(n=>{let id=pid;if(mode=="nuevo"){id="p"+(n.patients.length+1);n.patients.push({...np,id,age:+np.age,consent:{date:now(),ver:"v1.0"}})}const off=!on;n.cases.push({id:"DC-"+(1001+n.cases.length),pid:id,by:me.role,created:now(),status:"Recibido",stage:off?4:5,prio:"—",pending:off,lesions:ls,history:[{t:now(),u:me.name,x:"Solicitud creada con consentimiento v1.0"+(off?"; envío pendiente por falta de conexión":"; transmitida")}],eval:null,video:null,reqPhotos:""});if(!off){n.notes.unshift({to:"p:"+id,txt:"Solicitud DC-"+(1001+n.cases.length-1)+" recibida.",t:now()},{to:"der",txt:"Nuevo caso pendiente de revisión.",t:now()})}},on?"Solicitud enviada":"Solicitud guardada pendiente de transmisión");T(on?"Solicitud enviada.":"Sin conexión: solicitud pendiente de transmisión.");done()};
+const send=()=>{if(!pass)return T("Complete la verificación.");act(n=>{let id=pid;if(mode=="nuevo"){id="p"+(n.patients.length+1);n.patients.push({...np,id,age:+np.age,consent:{date:now(),ver:"v1.0"}})}const off=!on;const newId="DC-"+(1001+n.cases.length);n.cases.push({id:newId,pid:id,by:me.role,created:now(),status:"Recibido",stage:off?4:5,prio:"—",pending:off,lesions:ls,history:[{t:now(),u:me.name,x:"Solicitud creada con consentimiento v1.0"+(off?"; envío pendiente por falta de conexión":"; transmitida")}],eval:null,video:null,reqPhotos:""});if(!off){n.notes.unshift({to:"p:"+id,txt:"Solicitud "+newId+" recibida.",t:now(),cid:newId},{to:"der",txt:"Nuevo caso "+newId+" pendiente de revisión.",t:now(),cid:newId})}},on?"Solicitud enviada":"Solicitud guardada pendiente de transmisión");T(on?"Solicitud enviada.":"Sin conexión: solicitud pendiente de transmisión.");done()};
 return html`<div class="card"><h2>Nueva solicitud de evaluación</h2><div class="tabs">${["1 Paciente y consentimiento","2 Lesiones e imágenes","3 Verificación","4 Envío"].map((t,i)=>html`<button key=${i} class=${"b "+(step==i+1?"":"o")} onClick=${()=>setStep(i+1)}>${t}</button>`)}</div>
 ${step==1&&html`<div>${aps&&html`<div class="tabs"><button class=${"b "+(mode=="nuevo"?"":"o")} onClick=${()=>{setMode("nuevo");setOk(false)}}>Registrar paciente</button><button class=${"b "+(mode=="ex"?"":"o")} onClick=${()=>{setMode("ex");setOk(true)}}>Paciente existente</button></div>`}
 ${mode=="nuevo"?html`<div class="row"><${F} l="Nombre completo"><${Inp} v=${np.name} set=${n_("name")}/><//><${F} l="Edad"><${Inp} type="number" v=${np.age} set=${n_("age")}/><//><${F} l="Sexo"><${Sel} v=${np.sex} set=${n_("sex")} o=${["F","M","Otro"]}/><//><${F} l="Provincia"><${Sel} v=${np.prov} set=${n_("prov")} o=${PROV}/><//><${F} l="Distrito"><${Inp} v=${np.dist} set=${n_("dist")}/><//><${F} l="Corregimiento"><${Inp} v=${np.corr} set=${n_("corr")}/><//><${F} l="Teléfono"><${Inp} v=${np.tel} set=${n_("tel")}/><//><${F} l="Correo"><${Inp} v=${np.email} set=${n_("email")}/><//></div>`:mode=="ex"?html`<${F} l="Paciente"><select value=${sel} onChange=${e=>setSel(e.target.value)}>${db.patients.map(x=>html`<option value=${x.id} key=${x.id}>${x.name}</option>`)}</select><//>`:html`<p>Paciente: <b>${pat.name}</b>, ${pat.age} años, ${pat.prov}. Consentimiento ${pat.consent.ver} aceptado el ${pat.consent.date}.</p>`}
@@ -118,22 +150,91 @@ ${step==2&&html`<div><div class="tabs">${ls.map((x,i)=>html`<button key=${i} cla
 <details><summary>Regla ABCDE (material educativo, no es un diagnóstico)</summary><small>Asimetría · Bordes irregulares · Color variado · Diámetro mayor a 6 mm · Evolución. Orienta cuándo consultar; la valoración es del profesional.</small></details>
 <${Img} onAdd=${(t,src)=>sl("imgs",[...l.imgs,{type:t,src}])}/><div class="imgs">${l.imgs.map((m,j)=>html`<figure key=${j}><img src=${m.src}/>${m.type} · lesión ${ci+1} <button class="b r" onClick=${()=>sl("imgs",l.imgs.filter((_,k)=>k!=j))}>✕</button></figure>`)}</div><br/><button class="b" onClick=${()=>setStep(3)}>Continuar</button></div>`}
 ${step==3&&html`<div><h3>Verificación básica de datos e imágenes</h3>${checks.map(([t,v],i)=>html`<div key=${i}>${v?"✅":"❌"} ${t}</div>`)}<div>${reg&&ok?"✅":"❌"} Datos del paciente y consentimiento</div><div class="warn" style=${{marginTop:8}}>Comprobación informática básica (formato, tamaño, resolución). La calidad clínica de las fotografías la determina el dermatólogo, quien puede solicitar nuevas capturas.</div><button class="b" onClick=${()=>setStep(4)}>Continuar</button></div>`}
-${step==4&&html`<div><div class=${on?"ok":"warn"}>${on?"🟢 Conectividad disponible: la solicitud se enviará de inmediato.":"🔴 Sin conectividad: la solicitud quedará pendiente de transmisión y podrá reintentarse."}</div><button class="b g" disabled=${!pass} onClick=${send}>${on?"Enviar al dermatólogo":"Guardar como pendiente"}</button></div>`}</div>`}
+${step==4&&html`<div><div class=${on?"ok":"warn"}>${on?"🟢 Conectividad disponible: la solicitud se enviará a Firebase en tiempo real.":"🔴 Sin conectividad: la solicitud quedará pendiente de transmisión y podrá reintentarse."}</div><button class="b g" disabled=${!pass} onClick=${send}>${on?"Enviar al dermatólogo":"Guardar como pendiente"}</button></div>`}</div>`}
 
-function Dash({db,agg}){const cs=db.cases.filter(c=>!c.pending),n=f=>cs.filter(f).length,pv=id=>db.patients.find(x=>x.id==id),pr={},stt={},ag={"<30":0,"30-49":0,"50-64":0,"65+":0};
+function Dash({db,agg}){const cs=db.cases.filter(c=>!c.pending),n=f=>cs.filter(f).length,pv=id=>db.patients.find(x=>x.id==id)||{prov:"—",age:0},pr={},stt={},ag={"<30":0,"30-49":0,"50-64":0,"65+":0};
 cs.forEach(c=>{const p=pv(c.pid);pr[p.prov]=(pr[p.prov]||0)+1;stt[c.status]=(stt[c.status]||0)+1;ag[p.age<30?"<30":p.age<50?"30-49":p.age<65?"50-64":"65+"]++});
 const ev=n(c=>c.eval&&c.eval.done),dv=n(c=>c.status=="Derivación registrada"||c.status=="Consulta presencial requerida");
 const S=[["Pacientes registrados",db.patients.length],["Solicitudes",cs.length],["Pendientes",n(c=>["Recibido","Pendiente de revisión"].includes(c.status))],["En revisión",n(c=>c.status=="En revisión")],["Prioritarios",n(c=>c.status=="Revisión prioritaria"||["Prioritaria","Urgente"].includes(c.prio))],["Derivados",dv],["Evaluaciones completadas",ev]];
 return html`<div><h2>Dashboard ${agg?"(agregado y anonimizado)":""}</h2><div class="warn">Datos de demostración ficticios${agg?". Sin nombres, identificaciones, fotografías ni expedientes individuales.":"."}</div><div class="grid">${S.map(([a,b])=>html`<div class="stat" key=${a}><b>${b}</b>${a}</div>`)}</div>
 <div class="grid2"><div class="card"><h3>Solicitudes por provincia</h3><${Bars} d=${Object.entries(pr)}/></div><div class="card"><h3>Distribución de estados</h3><${Bars} d=${Object.entries(stt)}/></div><div class="card"><h3>Evolución mensual (demo)</h3><${Bars} d=${[["Jul",12],["Ago",15],["Sep",19],["Oct",24],["Nov",28],["Dic",cs.length+20]]}/></div><div class="card"><h3>Casos por grupo de edad</h3><${Bars} d=${Object.entries(ag)}/></div></div></div>`}
 
-function App(){const [db,setDb]=useState(load),[me,setMe]=useState(null),[v,setV]=useState(""),[on,setOn]=useState(true),[cid,setCid]=useState(null),[msg,setMsg]=useState(""),[room,setRoom]=useState(null),[fl,setFl]=useState("Todos"),[nu,setNu]=useState({name:"",role:"aps"});
-useEffect(()=>{try{localStorage.setItem(K,JSON.stringify(db))}catch(e){}},[db]);
+function App(){
+const [db,setDb]=useState(loadLocal),[me,setMe]=useState(null),[v,setV]=useState(""),[on,setOn]=useState(true),[cid,setCid]=useState(null),[msg,setMsg]=useState(""),[room,setRoom]=useState(null),[fl,setFl]=useState("Todos"),[nu,setNu]=useState({name:"",role:"aps"}),[syncSt,setSyncSt]=useState("Sincronizando...");
+const dirtyRef=useRef(false),pushTimer=useRef(null);
+
 const T=t=>{setMsg(t);setTimeout(()=>setMsg(""),4000)};
-const act=(fn,m)=>setDb(d=>{const n=structuredClone(d);fn(n);if(m)n.audit.unshift({t:now(),u:me?me.name:"Sistema",a:m});return n});
-if(!me)return html`<${Login} db=${db} done=${u=>{setMe(u);setV(NAV[u.role][0][0]);setDb(d=>({...d,audit:[{t:now(),u:u.name,a:"Inicio de sesión"},...d.audit]}))}}/>`;
-const r=me.role,pc=db.cases.find(c=>c.id==cid),ph_=id=>db.patients.find(x=>x.id==id);
-const mine=db.cases.filter(c=>r=="pac"?c.pid==me.pid:r=="aps"?c.by=="aps"||c.by=="aps":!c.pending);
+
+const flushCloud=async snapshot=>{
+  if(!on)return;
+  try{
+    setSyncSt("Guardando en nube...");
+    await pushCloud(snapshot);
+    dirtyRef.current=false;
+    setSyncSt("En línea · Firebase");
+  }catch(e){
+    setSyncSt("Error de nube (guardado local)");
+  }
+};
+
+useEffect(()=>{
+  saveLocal(db);
+  if(!on){setSyncSt("Modo sin conexión");return;}
+  if(!dirtyRef.current)return;
+  clearTimeout(pushTimer.current);
+  pushTimer.current=setTimeout(()=>flushCloud(db),250);
+  return ()=>clearTimeout(pushTimer.current);
+},[db,on]);
+
+useEffect(()=>{
+  let alive=true;
+  const syncNow=async()=>{
+    if(!on||!navigator.onLine)return;
+    try{
+      const remote=await pullCloud();
+      if(!alive||dirtyRef.current)return;
+      const localStr=JSON.stringify(db);
+      const remoteStr=JSON.stringify(remote);
+      if(localStr!==remoteStr){
+        setDb(remote);
+        saveLocal(remote);
+      }
+      setSyncSt("En línea · Firebase");
+    }catch(e){
+      if(alive)setSyncSt("Sin conexión a Firebase");
+    }
+  };
+  syncNow();
+  const iv=setInterval(syncNow,3500);
+  return ()=>{alive=false;clearInterval(iv);};
+},[on,db]);
+
+const act=(fn,m)=>{
+  dirtyRef.current=true;
+  setDb(d=>{
+    const n=structuredClone(d);
+    fn(n);
+    if(m)n.audit.unshift({t:now(),u:me?me.name:"Sistema",a:m});
+    return n;
+  });
+};
+
+const resetDemo=async()=>{
+  const fresh=SEED();
+  dirtyRef.current=true;
+  try{localStorage.removeItem(K)}catch(e){}
+  setDb(fresh);
+  setMe(null);
+  setCid(null);
+  if(on){
+    try{await pushCloud(fresh);dirtyRef.current=false;setSyncSt("Restablecido en Firebase");}catch(e){}
+  }
+  T("Datos de demostración restablecidos.");
+};
+
+if(!me)return html`<${Login} db=${db} syncSt=${syncSt} done=${u=>{setMe(u);setV(NAV[u.role][0][0]);act(n=>n.audit.unshift({t:now(),u:u.name,a:"Inicio de sesión"}))}}/>`;
+const r=me.role,pc=db.cases.find(c=>c.id==cid),ph_=id=>db.patients.find(x=>x.id==id)||{name:"Paciente"};
+const mine=db.cases.filter(c=>r=="pac"?c.pid==me.pid:r=="aps"?c.by=="aps":!c.pending);
 const FL={"Todos":()=>1,"Pendientes":c=>["Recibido","Pendiente de revisión","En revisión"].includes(c.status),"Prioritarios":c=>c.status=="Revisión prioritaria"||["Prioritaria","Urgente"].includes(c.prio),"Info adicional":c=>c.status=="Información insuficiente","Evaluados":c=>c.eval&&c.eval.done,"Derivados":c=>["Derivación registrada","Consulta presencial requerida"].includes(c.status)};
 const retry=id=>{if(!on)return T("Sin conectividad: no se puede reintentar aún.");act(n=>{const c=n.cases.find(x=>x.id==id);c.pending=false;c.stage=5;c.history.push({t:now(),u:me.name,x:"Reintento exitoso: solicitud transmitida"});n.notes.unshift({to:"p:"+c.pid,txt:c.id+" recibida correctamente.",t:now(),cid:id},{to:"der",txt:"Nuevo caso "+id+" pendiente de revisión.",t:now(),cid:id})},"Reintento de envío "+id);T("Solicitud transmitida.")};
 const pend=mine.filter(c=>c.pending);
@@ -147,10 +248,10 @@ else if(v=="video"){const vs=db.cases.filter(c=>c.video);body=html`<div class="c
 else if(v=="dash")body=html`<${Dash} db=${db} agg=${r=="sp"||r=="adm"}/>`;
 else if(v=="users")body=html`<div class="card"><h2>Cuentas y roles</h2><div class="warn">El administrador gestiona cuentas y permisos; no tiene acceso a los expedientes clínicos.</div><div class="sc"><table><tbody>${db.users.map(u=>html`<tr key=${u.id}><td>${u.name}</td><td><${Sel} v=${u.role} set=${x=>act(n=>{n.users.find(z=>z.id==u.id).role=x},"Rol de "+u.name+" → "+x)} o=${Object.keys(RN)}/></td><td><button class=${"b "+(u.active?"g":"r")} onClick=${()=>act(n=>{const z=n.users.find(z=>z.id==u.id);z.active=!z.active},"Cuenta "+u.name+(u.active?" desactivada":" activada"))}>${u.active?"Activa":"Inactiva"}</button></td></tr>`)}</tbody></table></div><h3 style=${{marginTop:12}}>Crear cuenta de demostración</h3><div class="row"><${Inp} v=${nu.name} set=${x=>setNu({...nu,name:x})} placeholder="Nombre"/><${Sel} v=${nu.role} set=${x=>setNu({...nu,role:x})} o=${Object.keys(RN)}/><button class="b" onClick=${()=>{if(!nu.name)return;act(n=>n.users.push({id:"u"+n.users.length,name:nu.name,role:nu.role,pid:"p1",active:true}),"Cuenta creada: "+nu.name);setNu({name:"",role:"aps"})}}>Crear</button></div></div>`;
 else if(v=="audit")body=html`<div class="card"><h2>Registro de auditoría</h2><div class="sc"><table><thead><tr><th>Fecha</th><th>Usuario</th><th>Acción (acceso, modificación, consulta, descarga)</th></tr></thead><tbody>${db.audit.slice(0,80).map((a,i)=>html`<tr key=${i}><td>${a.t}</td><td>${a.u}</td><td>${a.a}</td></tr>`)}</tbody></table></div></div>`;
-else if(v=="sys")body=html`<div class="card"><h2>Estado técnico (simulado)</h2><div class="grid">${[["Servicio web","Operativo"],["Almacenamiento privado","Simulado"],["TLS/HTTPS","Producción futura"],["Cifrado en reposo","Producción futura"]].map(([a,b])=>html`<div class="stat" key=${a}>${a}<b style=${{fontSize:16}}>${b}</b></div>`)}</div><button class="b" onClick=${()=>{act(()=>{},"Respaldo simulado ejecutado");T("Respaldo simulado completado.")}}>Ejecutar respaldo simulado</button> <button class="b r" onClick=${()=>{try{localStorage.removeItem(K)}catch(e){}setDb(SEED());setMe(null)}}>Restablecer datos de demostración</button><p><small>Arquitectura futura: HTTPS/TLS, cifrado de datos almacenados, almacenamiento privado de imágenes, copias diarias y pruebas de recuperación. Este prototipo no cumple esos controles.</small></p></div>`;
+else if(v=="sys")body=html`<div class="card"><h2>Estado técnico</h2><div class="grid">${[["Servicio web","Operativo"],["Base de datos en vivo","Firebase RTDB"],["Caché local","Activa"],["Estado sync",syncSt]].map(([a,b])=>html`<div class="stat" key=${a}>${a}<b style=${{fontSize:16}}>${b}</b></div>`)}</div><button class="b" onClick=${()=>{act(()=>{},"Respaldo simulado ejecutado");T("Respaldo simulado completado.")}}>Ejecutar respaldo simulado</button> <button class="b r" onClick=${resetDemo}>Restablecer datos de demostración</button><p><small>Prototipo académico conectado a Firebase Realtime Database para sincronización en tiempo real entre dispositivos.</small></p></div>`;
 else body=html`<div class="card"><h2>Acerca de DermoConecta Panamá</h2><div class="warn"><b>DermoConecta Panamá es un prototipo académico de teledermatología para el tamizaje y triaje remoto de lesiones cutáneas sospechosas. No sustituye la consulta presencial, la biopsia ni la confirmación histopatológica. Las decisiones clínicas corresponden al profesional de salud.</b></div>
-${[["Proyecto","Sistema de Teledermatología para el Tamizaje y Triaje Remoto de Lesiones Cutáneas Sospechosas de Cáncer de Piel en Panamá (Ingeniería Biomédica e Instrumentación)."],["Problema","Dificultad de acceso a evaluación dermatológica especializada en comunidades rurales, comarcales y de difícil acceso."],["Objetivo","Apoyar el tamizaje, la evaluación inicial y la priorización de pacientes mediante captura y transmisión segura de imágenes para revisión profesional."],["Store-and-forward","Las imágenes y datos se recopilan y se envían para revisión posterior del dermatólogo; la videoconsulta es complementaria."],["Dermatoscopia","Aporta imágenes ampliadas de estructuras de la piel cuando se dispone del dispositivo."],["Atención primaria","Registra pacientes, captura imágenes, completa formularios y envía los casos."],["Dermatólogo","Revisa, establece la prioridad, recomienda y deriva. El sistema no diagnostica ni clasifica automáticamente."],["Beneficios esperados","Menos desplazamientos evitables, mejor organización y seguimiento; son beneficios potenciales por comprobar."],["Limitaciones","Dependencia de conectividad y calidad de imágenes, examen físico imposible, disponibilidad de especialistas, validación clínica pendiente."],["Privacidad","Datos ficticios; autenticación, cifrado y respaldos aquí son simulaciones."]].map(([a,b])=>html`<p key=${a}><b>${a}:</b> ${b}</p>`)}</div>`;
+${[["Proyecto","Sistema de Teledermatología para el Tamizaje y Triaje Remoto de Lesiones Cutáneas Sospechosas de Cáncer de Piel en Panamá (Ingeniería Biomédica e Instrumentación)."],["Problema","Dificultad de acceso a evaluación dermatológica especializada en comunidades rurales, comarcales y de difícil acceso."],["Objetivo","Apoyar el tamizaje, la evaluación inicial y la priorización de pacientes mediante captura y transmisión segura de imágenes para revisión profesional."],["Store-and-forward","Las imágenes y datos se recopilan y se envían para revisión posterior del dermatólogo; la videoconsulta es complementaria."],["Dermatoscopia","Aporta imágenes ampliadas de estructuras de la piel cuando se dispone del dispositivo."],["Atención primaria","Registra pacientes, captura imágenes, completa formularios y envía los casos."],["Dermatólogo","Revisa, establece la prioridad, recomienda y deriva. El sistema no diagnostica ni clasifica automáticamente."],["Beneficios esperados","Menos desplazamientos evitables, mejor organización y seguimiento; son beneficios potenciales por comprobar."],["Limitaciones","Dependencia de conectividad y calidad de imágenes, examen físico imposible, disponibilidad de especialistas, validación clínica pendiente."],["Privacidad","Datos ficticios para demostración académica."]].map(([a,b])=>html`<p key=${a}><b>${a}:</b> ${b}</p>`)}</div>`;
 return html`<div class="app"><nav class="side"><div class="logo">Dermo<b>Conecta</b> Panamá</div><small>${RN[r]}</small>${NAV[r].map(([k,t])=>html`<button key=${k} class=${v==k?"on":""} onClick=${()=>{setV(k);setCid(null)}}>${t}</button>`)}<button onClick=${()=>{setMe(null);setCid(null)}}>🚪 Salir</button></nav>
-<main class="main"><div class="top"><span><b>${me.name}</b> · ${RN[r]}</span><span>🔒 Conexión segura (simulada)</span><label class="sw"><input type="checkbox" checked=${on} onChange=${e=>{setOn(e.target.checked);T(e.target.checked?"Conectividad restablecida: puede reintentar envíos pendientes.":"Sin conectividad (simulada).")}}/><i class="dot" style=${{background:on?"var(--grn)":"var(--red)"}}/> ${on?"En línea":"Sin conexión"}</label></div>${msg&&html`<div class="ok">${msg}</div>`}${body}</main>${room&&html`<${Room} c=${room} p=${ph_(room.pid)} close=${()=>setRoom(null)}/>`}</div>`}
+<main class="main"><div class="top"><span><b>${me.name}</b> · ${RN[r]}</span><span>☁️ ${syncSt}</span><label class="sw"><input type="checkbox" checked=${on} onChange=${e=>{setOn(e.target.checked);T(e.target.checked?"Conectividad restablecida: sincronizando con Firebase.":"Sin conectividad (simulada).")}}/><i class="dot" style=${{background:on?"var(--grn)":"var(--red)"}}/> ${on?"En línea":"Sin conexión"}</label></div>${msg&&html`<div class="ok">${msg}</div>`}${body}</main>${room&&html`<${Room} c=${room} p=${ph_(room.pid)} close=${()=>setRoom(null)}/>`}</div>`}
 ReactDOM.createRoot(document.getElementById("root")).render(html`<${App}/>`);
 </script></body></html>
